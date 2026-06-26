@@ -1,0 +1,7 @@
+# Local preview/dev config (Claude Code launch server)
+.claude/
+
+# OS / editor cruft
+Thumbs.db
+desktop.ini
+.DS_Store

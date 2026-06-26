@@ -1,0 +1,1372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>UraniumIQ — Analyst Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root {
+    /* Light terminal palette (CSS vars structured for future dark mode) */
+    --bg: #eef1f4;
+    --surface: #ffffff;
+    --surface-2: #f6f8fa;
+    --border: #d8dee6;
+    --border-strong: #c2ccd6;
+    --text: #1a2230;
+    --text-soft: #55617a;
+    --text-faint: #8a94a8;
+    --accent: #1f7a4d;          /* uranium green */
+    --accent-soft: #e4f1ea;
+    --blue: #2563a8;
+    --blue-soft: #e3edf7;
+    --amber: #b7791f;
+    --amber-soft: #f6edd9;
+    --red: #b4322f;
+    --red-soft: #f6e1e0;
+    --purple: #6b4fa1;
+    --mono: "SFMono-Regular", "Consolas", "Liberation Mono", Menlo, monospace;
+    --sans: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --sidebar-w: 232px;
+    --sidebar-w-collapsed: 60px;
+    --topbar-h: 52px;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: var(--sans);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 13px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ---------- Layout ---------- */
+  .app { display: flex; min-height: 100vh; }
+
+  .sidebar {
+    width: var(--sidebar-w);
+    flex-shrink: 0;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    position: fixed;
+    top: 0; left: 0; bottom: 0;
+    display: flex;
+    flex-direction: column;
+    z-index: 40;
+    transition: width .18s ease;
+  }
+  .sidebar-brand {
+    height: var(--topbar-h);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .brand-mark {
+    width: 26px; height: 26px;
+    border-radius: 5px;
+    background: var(--accent);
+    color: #fff;
+    display: grid; place-items: center;
+    font-weight: 700;
+    font-family: var(--mono);
+    font-size: 14px;
+    flex-shrink: 0;
+  }
+  .brand-text { font-weight: 700; letter-spacing: .2px; white-space: nowrap; }
+  .brand-text small { display: block; font-weight: 500; font-size: 10px; color: var(--text-faint); letter-spacing: .3px; }
+
+  .nav { overflow-y: auto; flex: 1; padding: 10px 0 20px; }
+  .nav-group-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: .9px;
+    color: var(--text-faint);
+    font-weight: 700;
+    padding: 14px 18px 6px;
+    white-space: nowrap;
+  }
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 8px 18px;
+    cursor: pointer;
+    color: var(--text-soft);
+    border-left: 3px solid transparent;
+    white-space: nowrap;
+    user-select: none;
+  }
+  .nav-item:hover { background: var(--surface-2); color: var(--text); }
+  .nav-item.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-left-color: var(--accent);
+    font-weight: 600;
+  }
+  .nav-item .ico { width: 18px; text-align: center; font-size: 14px; flex-shrink: 0; }
+  .nav-item .lbl { font-size: 12.5px; }
+
+  /* Collapsed sidebar */
+  .sidebar.collapsed { width: var(--sidebar-w-collapsed); }
+  .sidebar.collapsed .brand-text,
+  .sidebar.collapsed .nav-group-label,
+  .sidebar.collapsed .nav-item .lbl { display: none; }
+  .sidebar.collapsed .nav-item { justify-content: center; padding: 10px 0; gap: 0; }
+
+  .main {
+    margin-left: var(--sidebar-w);
+    flex: 1;
+    min-width: 0;
+    transition: margin-left .18s ease;
+  }
+  .sidebar.collapsed ~ .main { margin-left: var(--sidebar-w-collapsed); }
+
+  /* ---------- Topbar ---------- */
+  .topbar {
+    height: var(--topbar-h);
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 0 20px;
+  }
+  .hamburger {
+    background: none; border: 1px solid var(--border);
+    border-radius: 5px; width: 30px; height: 30px;
+    cursor: pointer; color: var(--text-soft);
+    display: grid; place-items: center; font-size: 15px;
+  }
+  .hamburger:hover { background: var(--surface-2); }
+  .topbar-title { font-weight: 700; font-size: 15px; }
+  .topbar-title small { font-weight: 500; color: var(--text-faint); font-size: 11px; margin-left: 8px; }
+  .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 16px; }
+  .live-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 0 rgba(31,122,77,.5);
+    animation: pulse 2s infinite;
+  }
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(31,122,77,.45); }
+    70% { box-shadow: 0 0 0 7px rgba(31,122,77,0); }
+    100% { box-shadow: 0 0 0 0 rgba(31,122,77,0); }
+  }
+  .clock {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-soft);
+    display: flex; align-items: center; gap: 8px;
+  }
+
+  /* ---------- Content ---------- */
+  .content { padding: 22px 24px 60px; max-width: 1500px; }
+  .page { display: none; }
+  .page.active { display: block; animation: fade .25s ease; }
+  @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+  .page-head { margin-bottom: 18px; }
+  .page-head h1 { font-size: 19px; margin: 0 0 3px; letter-spacing: -.2px; }
+  .page-head p { margin: 0; color: var(--text-soft); font-size: 12.5px; }
+
+  /* ---------- Cards / panels ---------- */
+  .grid { display: grid; gap: 14px; }
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+  }
+  .panel-head {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 12px; gap: 10px;
+  }
+  .panel-head h3 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: .1px; }
+  .panel-head .sub { font-size: 11px; color: var(--text-faint); }
+
+  /* Metric cards */
+  .metric-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
+  .metric {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    position: relative;
+  }
+  .metric .label { font-size: 11px; color: var(--text-soft); text-transform: uppercase; letter-spacing: .5px; font-weight: 600; }
+  .metric .value { font-size: 25px; font-weight: 700; font-family: var(--mono); margin: 6px 0 2px; letter-spacing: -.5px; }
+  .metric .value small { font-size: 12px; color: var(--text-faint); font-weight: 500; font-family: var(--sans); }
+  .metric .delta { font-size: 11.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
+  .delta.up { color: var(--accent); }
+  .delta.down { color: var(--red); }
+  .delta.flat { color: var(--text-faint); }
+
+  /* Source badges */
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 9.5px; font-weight: 700; letter-spacing: .4px;
+    text-transform: uppercase;
+    padding: 2px 7px; border-radius: 4px;
+    background: var(--surface-2); color: var(--text-soft);
+    border: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  .badge.src::before { content: "◆"; font-size: 7px; color: var(--accent); }
+  .badge.iaea { color: var(--blue); background: var(--blue-soft); border-color: #cfe0ef; }
+  .badge.wna { color: var(--accent); background: var(--accent-soft); border-color: #cde6da; }
+  .badge.gov { color: var(--purple); background: #efeaf6; border-color: #ddd3ec; }
+  /* Commercial market-data vendors — primary for price, market, inventory, deals & forecasts */
+  .badge.mkt { color: var(--amber); background: var(--amber-soft); border-color: #ecdcb8; }
+  .badge.mkt::before { content: "◆"; font-size: 7px; color: var(--amber); }
+  .source-line { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border); }
+  .source-line .lbl { font-size: 10px; color: var(--text-faint); align-self: center; margin-right: 2px; }
+
+  /* Charts */
+  .chart-wrap { position: relative; width: 100%; }
+  canvas { max-width: 100%; }
+
+  /* Tables */
+  .tbl-scroll { overflow-x: auto; }
+  table.data { width: 100%; border-collapse: collapse; font-size: 12px; }
+  table.data th, table.data td { text-align: right; padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  table.data th:first-child, table.data td:first-child { text-align: left; }
+  table.data th {
+    font-size: 10.5px; text-transform: uppercase; letter-spacing: .4px;
+    color: var(--text-faint); font-weight: 700;
+    border-bottom: 1.5px solid var(--border-strong);
+    position: sticky; top: 0; background: var(--surface);
+  }
+  table.data tbody tr:hover { background: var(--surface-2); }
+  table.data td.num { font-family: var(--mono); }
+  .pos { color: var(--accent); font-weight: 600; }
+  .neg { color: var(--red); font-weight: 600; }
+
+  .pill {
+    font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+    text-transform: uppercase; letter-spacing: .3px;
+  }
+  .pill.buy { background: var(--accent-soft); color: var(--accent); }
+  .pill.hold { background: var(--amber-soft); color: var(--amber); }
+  .pill.sell { background: var(--red-soft); color: var(--red); }
+  .pill.ontrack { background: var(--accent-soft); color: var(--accent); }
+  .pill.below { background: var(--red-soft); color: var(--red); }
+  .pill.above { background: var(--blue-soft); color: var(--blue); }
+  .pill.producer { background: var(--accent-soft); color: var(--accent); }
+  .pill.explorer { background: var(--amber-soft); color: var(--amber); }
+  .pill.etf { background: var(--blue-soft); color: var(--blue); }
+
+  /* Status grid */
+  .status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px,1fr)); gap: 12px; }
+  .status-card {
+    border: 1px solid var(--border); border-radius: 8px; padding: 14px; background: var(--surface);
+    border-top: 3px solid var(--blue);
+  }
+  .status-card .count { font-size: 28px; font-weight: 700; font-family: var(--mono); }
+  .status-card .name { font-size: 12px; font-weight: 700; }
+  .status-card .note { font-size: 11px; color: var(--text-soft); margin-top: 2px; }
+
+  /* Sentiment bars */
+  .sent-row { margin-bottom: 13px; }
+  .sent-row .top { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; }
+  .sent-row .top .val { font-family: var(--mono); font-weight: 700; }
+  .bar-track { height: 8px; background: var(--surface-2); border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
+  .bar-fill { height: 100%; border-radius: 999px; }
+
+  /* Inventory horizontal bars */
+  .hbar-row { margin-bottom: 12px; }
+  .hbar-row .top { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; }
+  .hbar-row .top .v { font-family: var(--mono); color: var(--text-soft); }
+
+  /* News */
+  .filter-bar { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 16px; }
+  .chip {
+    font-size: 11.5px; padding: 5px 12px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--surface);
+    cursor: pointer; color: var(--text-soft); user-select: none; font-weight: 600;
+  }
+  .chip:hover { background: var(--surface-2); }
+  .chip.active { background: var(--text); color: #fff; border-color: var(--text); }
+  .news-list { display: flex; flex-direction: column; gap: 10px; }
+  .news-item {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    padding: 13px 15px; display: flex; gap: 14px;
+  }
+  .news-item .meta { flex-shrink: 0; width: 120px; }
+  .news-item .src { font-weight: 700; font-size: 12px; }
+  .news-item .time { font-size: 10.5px; color: var(--text-faint); margin-top: 2px; font-family: var(--mono); }
+  .news-item h4 { margin: 0 0 4px; font-size: 13.5px; line-height: 1.35; }
+  .news-item p { margin: 0; color: var(--text-soft); font-size: 12px; }
+  .news-tag {
+    font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px;
+    padding: 2px 7px; border-radius: 4px; display: inline-block; margin-top: 7px;
+  }
+  .tag-supply { background: var(--accent-soft); color: var(--accent); }
+  .tag-policy { background: var(--blue-soft); color: var(--blue); }
+  .tag-market { background: var(--amber-soft); color: var(--amber); }
+  .tag-geopolitics { background: var(--red-soft); color: var(--red); }
+  .tag-technology { background: #efeaf6; color: var(--purple); }
+  .tag-safetyreg { background: var(--surface-2); color: var(--text-soft); }
+
+  .update-badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11px; font-weight: 600; color: var(--accent);
+    background: var(--accent-soft); border: 1px solid #cde6da;
+    padding: 4px 10px; border-radius: 999px;
+  }
+
+  /* Data library */
+  .ref-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px,1fr)); gap: 14px; }
+  .ref-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .ref-table td { padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  .ref-table td:first-child { color: var(--text-soft); }
+  .ref-table td:last-child { text-align: right; font-family: var(--mono); font-weight: 600; }
+  .formula { font-family: var(--mono); background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; font-size: 12px; margin: 8px 0; }
+  .stage-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .stage {
+    background: var(--accent-soft); color: var(--accent); border: 1px solid #cde6da;
+    border-radius: 6px; padding: 8px 12px; font-weight: 700; font-size: 12px;
+  }
+  .stage-arrow { color: var(--text-faint); font-size: 14px; }
+  .def-card { background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 12px; }
+  .def-card h4 { margin: 0 0 4px; font-size: 12.5px; color: var(--accent); }
+  .def-card.spec h4 { color: var(--amber); }
+  .def-card p { margin: 0; font-size: 12px; color: var(--text-soft); }
+
+  .risk-card { border: 1px solid var(--border); border-radius: 8px; padding: 13px; background: var(--surface); }
+  .risk-card.risk { border-left: 3px solid var(--red); }
+  .risk-card.opp { border-left: 3px solid var(--accent); }
+  .risk-card h4 { margin: 0 0 4px; font-size: 12.5px; }
+  .risk-card .kind { font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; }
+  .risk-card.risk .kind { color: var(--red); }
+  .risk-card.opp .kind { color: var(--accent); }
+  .risk-card p { margin: 4px 0 0; font-size: 11.5px; color: var(--text-soft); }
+
+  select, input[type="text"] {
+    font-family: var(--sans); font-size: 12px; padding: 5px 9px;
+    border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text);
+  }
+
+  .legend-inline { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11px; color: var(--text-soft); }
+  .legend-inline span { display: inline-flex; align-items: center; gap: 5px; }
+  .legend-inline i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+
+  .ytd-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(140px,1fr)); gap: 12px; }
+  .ytd-box { background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 12px; text-align: center; }
+  .ytd-box .v { font-size: 22px; font-weight: 700; font-family: var(--mono); }
+  .ytd-box .l { font-size: 11px; color: var(--text-soft); }
+
+  @media (max-width: 900px) {
+    .sidebar { width: var(--sidebar-w-collapsed); }
+    .sidebar .brand-text, .sidebar .nav-group-label, .sidebar .nav-item .lbl { display: none; }
+    .sidebar .nav-item { justify-content: center; padding: 10px 0; gap: 0; }
+    .main { margin-left: var(--sidebar-w-collapsed); }
+    .sidebar.expanded { width: var(--sidebar-w); z-index: 60; box-shadow: 4px 0 18px rgba(0,0,0,.12); }
+    .sidebar.expanded .brand-text, .sidebar.expanded .nav-group-label, .sidebar.expanded .nav-item .lbl { display: block; }
+    .sidebar.expanded .nav-item { justify-content: flex-start; padding: 8px 18px; gap: 11px; }
+    .content { padding: 16px; }
+  }
+  @media (max-width: 600px) {
+    .news-item { flex-direction: column; gap: 6px; }
+    .news-item .meta { width: auto; display: flex; justify-content: space-between; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ============ SIDEBAR ============ -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-brand">
+      <div class="brand-mark">U</div>
+      <div class="brand-text">UraniumIQ<small>Analyst Terminal</small></div>
+    </div>
+    <nav class="nav" id="nav">
+      <div class="nav-group-label">Markets</div>
+      <div class="nav-item active" data-page="overview"><span class="ico">▣</span><span class="lbl">Overview</span></div>
+      <div class="nav-item" data-page="dealflow"><span class="ico">⇄</span><span class="lbl">Deal flow</span></div>
+      <div class="nav-item" data-page="price"><span class="ico">📈</span><span class="lbl">Price &amp; charts</span></div>
+      <div class="nav-item" data-page="inventory"><span class="ico">▤</span><span class="lbl">Inventory</span></div>
+
+      <div class="nav-group-label">Industry</div>
+      <div class="nav-item" data-page="producers"><span class="ico">⛏</span><span class="lbl">Producers</span></div>
+      <div class="nav-item" data-page="equities"><span class="ico">$</span><span class="lbl">Equities</span></div>
+      <div class="nav-item" data-page="reactors"><span class="ico">⚛</span><span class="lbl">Reactors</span></div>
+      <div class="nav-item" data-page="supplydemand"><span class="ico">⚖</span><span class="lbl">Supply/demand</span></div>
+
+      <div class="nav-group-label">Intelligence</div>
+      <div class="nav-item" data-page="news"><span class="ico">📰</span><span class="lbl">News feed</span></div>
+      <div class="nav-item" data-page="sentiment"><span class="ico">◉</span><span class="lbl">Sentiment</span></div>
+      <div class="nav-item" data-page="library"><span class="ico">📚</span><span class="lbl">Data library</span></div>
+    </nav>
+  </aside>
+
+  <!-- ============ MAIN ============ -->
+  <div class="main">
+    <header class="topbar">
+      <button class="hamburger" id="hamburger" aria-label="Toggle sidebar">☰</button>
+      <div class="topbar-title" id="topTitle">Market Overview <small id="topSub">Uranium market intelligence</small></div>
+      <div class="topbar-right">
+        <span class="badge mkt">UxC · TradeTech · Numerco</span>
+        <span class="badge wna src">IAEA · WNA</span>
+        <div class="clock"><span class="live-dot"></span><span id="clock">--:--:--</span></div>
+      </div>
+    </header>
+
+    <div class="content">
+
+      <!-- ========== OVERVIEW ========== -->
+      <section class="page active" id="page-overview">
+        <div class="page-head">
+          <h1>Market Overview</h1>
+          <p>Consolidated snapshot of uranium pricing, deal flow, fundamentals and producer performance.</p>
+        </div>
+
+        <div class="metric-row" style="margin-bottom:14px">
+          <div class="metric">
+            <div class="label">Spot price U₃O₈</div>
+            <div class="value">$78.40 <small>/lb</small></div>
+            <div class="delta down">▼ 1.8% wk</div>
+          </div>
+          <div class="metric">
+            <div class="label">LT contract price</div>
+            <div class="value">$82.00 <small>/lb</small></div>
+            <div class="delta up">▲ 0.6% mo</div>
+          </div>
+          <div class="metric">
+            <div class="label">Operating reactors</div>
+            <div class="value">440</div>
+            <div class="delta flat">~395 GWe · 32 countries</div>
+          </div>
+          <div class="metric">
+            <div class="label">Supply deficit 2025E</div>
+            <div class="value">−21.4 <small>Mlb</small></div>
+            <div class="delta down">Structural shortfall</div>
+          </div>
+        </div>
+
+        <div class="grid" style="grid-template-columns: 1.6fr 1fr;">
+          <div class="panel">
+            <div class="panel-head"><h3>12-month spot &amp; LT contract price</h3><span class="sub">USD/lb U₃O₈</span></div>
+            <div class="chart-wrap" style="height:240px"><canvas id="ovPrice" role="img" aria-label="12 month spot and long-term uranium price line chart"></canvas></div>
+            <div class="source-line"><span class="lbl">Source</span><span class="badge mkt">UxC</span><span class="badge mkt">TradeTech</span><span class="badge mkt">Numerco</span></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>Deal flow YTD split</h3><span class="sub">Mlb U₃O₈</span></div>
+            <div class="chart-wrap" style="height:240px"><canvas id="ovDonut" role="img" aria-label="Deal flow split donut: long-term end-user versus speculative"></canvas></div>
+            <div class="source-line"><span class="lbl">Source</span><span class="badge mkt">UxC</span><span class="badge mkt">Numerco</span><span class="badge src">Industry reports</span></div>
+          </div>
+        </div>
+
+        <div class="grid" style="grid-template-columns: 1fr 1fr 1fr; margin-top:14px;">
+          <div class="panel">
+            <div class="panel-head"><h3>Reactor pipeline</h3></div>
+            <table class="data">
+              <tbody>
+                <tr><td>Operating</td><td class="num">440</td></tr>
+                <tr><td>Under construction</td><td class="num">63</td></tr>
+                <tr><td>Planned</td><td class="num">110</td></tr>
+                <tr><td>Proposed</td><td class="num">344</td></tr>
+              </tbody>
+            </table>
+            <div class="source-line"><span class="lbl">Source</span><span class="badge iaea">IAEA PRIS</span></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>Inventory by holder</h3><span class="sub">Mlb U₃O₈</span></div>
+            <table class="data">
+              <tbody>
+                <tr><td>Utility stocks</td><td class="num">680</td></tr>
+                <tr><td>Producer stockpiles</td><td class="num">155</td></tr>
+                <tr><td>Govt / strategic</td><td class="num">210</td></tr>
+                <tr><td>Intermediary / trader</td><td class="num">95</td></tr>
+              </tbody>
+            </table>
+            <div class="source-line"><span class="lbl">Source</span><span class="badge mkt">UxC</span><span class="badge mkt">Numerco</span></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>Top 5 producers</h3><span class="sub">tU 2025E</span></div>
+            <table class="data">
+              <tbody>
+                <tr><td>Kazatomprom</td><td class="num">23,800</td></tr>
+                <tr><td>Cameco</td><td class="num">14,200</td></tr>
+                <tr><td>Orano</td><td class="num">7,600</td></tr>
+                <tr><td>Uranium One</td><td class="num">5,100</td></tr>
+                <tr><td>CGN / Husab</td><td class="num">3,900</td></tr>
+              </tbody>
+            </table>
+            <div class="source-line"><span class="lbl">Source</span><span class="badge src">Company filings</span><span class="badge mkt">UxC</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== DEAL FLOW ========== -->
+      <section class="page" id="page-dealflow">
+        <div class="page-head">
+          <h1>Deal Flow — LT vs Speculative</h1>
+          <p>Yearly indicator with monthly updates. Distinguishes primary utility demand from short-horizon intermediary activity.</p>
+        </div>
+
+        <div class="panel" style="margin-bottom:14px;">
+          <div class="panel-head">
+            <h3>Monthly contracted volume</h3>
+            <div style="display:flex;gap:10px;align-items:center">
+              <label style="font-size:11px;color:var(--text-soft)">Year</label>
+              <select id="dealYear">
+                <option value="2026">2026 (YTD)</option>
+                <option value="2025">2025</option>
+                <option value="2024">2024</option>
+              </select>
+            </div>
+          </div>
+          <div class="legend-inline" style="margin-bottom:8px">
+            <span><i style="background:#1f7a4d"></i> Long-term end-user</span>
+            <span><i style="background:#b7791f"></i> Speculative / intermediary</span>
+          </div>
+          <div class="chart-wrap" style="height:280px"><canvas id="dealBars" role="img" aria-label="Monthly dual bar chart of long-term versus speculative uranium volume"></canvas></div>
+          <div class="source-line"><span class="lbl">Source</span><span class="badge mkt">UxC</span><span class="badge mkt">TradeTech</span><span class="badge mkt">Numerco</span><span class="badge src">Industry reports</span></div>
+        </div>
+
+        <div class="grid" style="grid-template-columns: 1.4fr 1fr;">
+          <div class="panel">
+            <div class="panel-head"><h3>YTD totals</h3><span class="sub" id="dealYtdLabel">2026 year-to-date</span></div>
+            <div class="ytd-grid">
+              <div class="ytd-box"><div class="v" id="ytdLT" style="color:var(--accent)">—</div><div class="l">LT end-user (Mlb)</div></div>
+              <div class="ytd-box"><div class="v" id="ytdSpec" style="color:var(--amber)">—</div><div class="l">Speculative (Mlb)</div></div>
+              <div class="ytd-box"><div class="v" id="ytdLTsh" style="color:var(--accent)">—</div><div class="l">LT share</div></div>
+              <div class="ytd-box"><div class="v" id="ytdSpecSh" style="color:var(--amber)">—</div><div class="l">Speculative share</div></div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px">
+              <div class="def-card">
+                <h4>Long-term end-user</h4>
+                <p>Utility / reactor operator contracts, 5–15 year terms, fixed or floor pricing. Primary demand signal.</p>
+              </div>
+              <div class="def-card spec">
+                <h4>Speculative / intermediary</h4>
+                <p>Traders, funds, brokers. Spot inventory, arbitrage, resale. Short-horizon. Amplifies spot volatility; not a primary demand signal.</p>
+              </div>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>LT / speculative ratio</h3></div>
+            <div class="chart-wrap" style="height:240px"><canvas id="dealDonut" role="img" aria-label="Long-term to speculative ratio donut chart"></canvas></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== PRICE & CHARTS ========== -->
+      <section class="page" id="page-price">
+        <div class="page-head">
+          <h1>Price &amp; Charts</h1>
+          <p>Spot and long-term contract pricing, trading volume and the spot/LT spread.</p>
+        </div>
+
+        <div class="metric-row" style="margin-bottom:14px">
+          <div class="metric"><div class="label">Spot price</div><div class="value">$78.40 <small>/lb</small></div><div class="delta down">▼ 1.8% wk</div></div>
+          <div class="metric"><div class="label">LT contract</div><div class="value">$82.00 <small>/lb</small></div><div class="delta up">▲ 0.6% mo</div></div>
+          <div class="metric"><div class="label">52-week range</div><div class="value" style="font-size:18px">$64.5–$107.0</div><div class="delta flat">USD/lb U₃O₈</div></div>
+          <div class="metric"><div class="label">Spot / LT spread</div><div class="value">−$3.60</div><div class="delta down">Spot below LT</div></div>
+        </div>
+
+        <div class="panel" style="margin-bottom:14px">
+          <div class="panel-head"><h3>12-month price — spot + LT contract</h3><span class="sub">USD/lb U₃O₈</span></div>
+          <div class="chart-wrap" style="height:260px"><canvas id="prLine" role="img" aria-label="12 month spot and long-term contract price line chart"></canvas></div>
+          <div class="source-line"><span class="lbl">Source</span><span class="badge mkt">UxC</span><span class="badge mkt">TradeTech</span><span class="badge mkt">Numerco</span></div>
+        </div>
+
+        <div class="grid" style="grid-template-columns: 1fr 1fr;">
+          <div class="panel">
+            <div class="panel-head"><h3>Weekly trading volume</h3><span class="sub">Mlb U₃O₈</span></div>
+            <div class="chart-wrap" style="height:230px"><canvas id="prVol" role="img" aria-label="Weekly trading volume bar chart"></canvas></div>
+            <div class="source-line"><span class="lbl">Source</span><span class="badge mkt">Numerco</span><span class="badge mkt">UxC</span></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>Spot / LT spread trend</h3><span class="sub">USD/lb</span></div>
+            <div class="chart-wrap" style="height:230px"><canvas id="prSpread" role="img" aria-label="Spot to long-term spread trend line chart"></canvas></div>
+            <div class="source-line"><span class="lbl">Source</span><span class="badge mkt">UxC</span><span class="badge mkt">TradeTech</span><span class="badge mkt">Numerco</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== INVENTORY ========== -->
+      <section class="page" id="page-inventory">
+        <div class="page-head">
+          <h1>Inventory Levels</h1>
+          <p>Above-ground uranium stocks stratified by holder type with forward-cover analysis.</p>
+        </div>
+
+        <div class="metric-row" style="margin-bottom:14px">
+          <div class="metric"><div class="label">Total above-ground</div><div class="value">1.42 <small>Bn lb</small></div><div class="delta flat">U₃O₈ equivalent</div></div>
+          <div class="metric"><div class="label">Utility fwd cover</div><div class="value">2.6 <small>yrs</small></div><div class="delta down">▼ from 3.1 (2022)</div></div>
+          <div class="metric"><div class="label">Producer stockpile YoY</div><div class="value">−12%</div><div class="delta down">Drawdown</div></div>
+          <div class="metric"><div class="label">Strategic reserve</div><div class="value">210 <small>Mlb</small></div><div class="delta flat">Govt held</div></div>
+        </div>
+
+        <div class="panel" style="margin-bottom:14px">
+          <div class="panel-head"><h3>Inventory by holder type</h3><span class="sub">Mlb U₃O₈ equivalent</span></div>
+          <div id="invBars"></div>
+          <div class="source-line"><span class="lbl">Source</span><span class="badge mkt">UxC</span><span class="badge mkt">Numerco</span><span class="badge gov">EIA</span><span class="badge gov">Euratom</span></div>
+        </div>
+
+        <div class="grid" style="grid-template-columns: 1fr 1fr;">
+          <div class="panel">
+            <div class="panel-head"><h3>Utility inventory trend</h3><span class="sub">quarterly, Mlb</span></div>
+            <div class="chart-wrap" style="height:220px"><canvas id="invTrend" role="img" aria-label="Quarterly utility inventory trend chart"></canvas></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>Inventory cover ratio</h3><span class="sub">years forward demand</span></div>
+            <div class="chart-wrap" style="height:220px"><canvas id="invCover" role="img" aria-label="Inventory cover ratio trend chart"></canvas></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== PRODUCERS ========== -->
+      <section class="page" id="page-producers">
+        <div class="page-head">
+          <h1>Producers — Production vs Guidance</h1>
+          <p>Actual primary output tracked separately from previously announced company guidance.</p>
+        </div>
+
+        <div class="panel" style="margin-bottom:14px">
+          <div class="panel-head"><h3>2025 production performance</h3><span class="sub">tU — actual vs guidance</span></div>
+          <div class="tbl-scroll">
+          <table class="data">
+            <thead>
+              <tr><th>Company</th><th>Asset / mine</th><th>Country</th><th>Actual (tU)</th><th>Guidance (tU)</th><th>Variance</th><th>% guidance</th><th>Status</th></tr>
+            </thead>
+            <tbody id="prodBody"></tbody>
+          </table>
+          </div>
+          <div class="source-line"><span class="lbl">Source</span><span class="badge src">Company reports</span><span class="badge mkt">UxC</span><span class="badge mkt">Numerco</span></div>
+        </div>
+
+        <div class="grid" style="grid-template-columns: 1fr 1fr;">
+          <div class="panel">
+            <div class="panel-head"><h3>Actual vs guidance — top 6</h3><span class="sub">tU</span></div>
+            <div class="chart-wrap" style="height:260px"><canvas id="prodBars" role="img" aria-label="Actual versus guidance horizontal bar chart for top six producers"></canvas></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>Global primary production trend</h3><span class="sub">tU, 2020–2025E</span></div>
+            <div class="chart-wrap" style="height:260px"><canvas id="prodTrend" role="img" aria-label="Global primary production trend line chart 2020 to 2025"></canvas></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== EQUITIES ========== -->
+      <section class="page" id="page-equities">
+        <div class="page-head">
+          <h1>Uranium Equities — Top 10</h1>
+          <p>Producers, explorers and the sector ETF with valuation and analyst signals.</p>
+        </div>
+
+        <div class="metric-row" style="margin-bottom:14px">
+          <div class="metric"><div class="label">URNM ETF</div><div class="value" style="font-size:20px">$58.20</div><div class="delta up">▲ 14.2% YTD</div></div>
+          <div class="metric"><div class="label">Cameco (CCO)</div><div class="value" style="font-size:20px">$62.40</div><div class="delta up">▲ 9.1% YTD</div></div>
+          <div class="metric"><div class="label">Kazatomprom (KAP)</div><div class="value" style="font-size:20px">$38.90</div><div class="delta down">▼ 3.4% YTD</div></div>
+          <div class="metric"><div class="label">Sector avg P/NAV</div><div class="value">1.18×</div><div class="delta flat">10-name basket</div></div>
+        </div>
+
+        <div class="panel" style="margin-bottom:14px">
+          <div class="panel-head"><h3>Equity table</h3></div>
+          <div class="tbl-scroll">
+          <table class="data">
+            <thead>
+              <tr><th>Ticker</th><th>Company</th><th>Exchange</th><th>Type</th><th>Price</th><th>52wk Δ</th><th>Mkt cap</th><th>EV/res $/lb</th><th>P/NAV</th><th>Signal</th></tr>
+            </thead>
+            <tbody id="eqBody"></tbody>
+          </table>
+          </div>
+        </div>
+
+        <div class="grid" style="grid-template-columns: 1.4fr 1fr;">
+          <div class="panel">
+            <div class="panel-head"><h3>YTD performance</h3><span class="sub">%</span></div>
+            <div class="chart-wrap" style="height:300px"><canvas id="eqYtd" role="img" aria-label="Year to date performance horizontal bar chart for all ten equities"></canvas></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>Equity type breakdown</h3></div>
+            <div class="chart-wrap" style="height:300px"><canvas id="eqType" role="img" aria-label="Equity type breakdown bar chart"></canvas></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== REACTORS ========== -->
+      <section class="page" id="page-reactors">
+        <div class="page-head">
+          <h1>Nuclear Power Plants — Global Status</h1>
+          <p>All figures sourced exclusively from IAEA PRIS and the WNA reactor database.</p>
+        </div>
+
+        <div class="status-grid" style="margin-bottom:16px" id="reactorStatus"></div>
+
+        <div class="grid" style="grid-template-columns: 1fr 1fr;">
+          <div class="panel">
+            <div class="panel-head"><h3>Under construction by country</h3><span class="sub">units · top 9 + others</span></div>
+            <div class="chart-wrap" style="height:260px"><canvas id="reUC" role="img" aria-label="Reactors under construction by country bar chart"></canvas></div>
+            <div class="source-line"><span class="lbl">Source</span><span class="badge iaea">IAEA PRIS</span></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>Global nuclear capacity trend</h3><span class="sub">GWe, 2015–2025E</span></div>
+            <div class="chart-wrap" style="height:260px"><canvas id="reCap" role="img" aria-label="Global nuclear capacity trend line chart"></canvas></div>
+            <div class="source-line"><span class="lbl">Source</span><span class="badge iaea">IAEA PRIS</span><span class="badge wna">WNA</span></div>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-top:14px">
+          <div class="panel-head"><h3>Reactor technology mix</h3><span class="sub">operating fleet</span></div>
+          <div class="chart-wrap" style="height:220px"><canvas id="reTech" role="img" aria-label="Reactor technology mix bar chart"></canvas></div>
+          <div class="source-line"><span class="lbl">Source</span><span class="badge iaea">IAEA PRIS</span><span class="badge wna">WNA reactor database</span></div>
+        </div>
+      </section>
+
+      <!-- ========== SUPPLY / DEMAND ========== -->
+      <section class="page" id="page-supplydemand">
+        <div class="page-head">
+          <h1>Supply &amp; Demand Balance</h1>
+          <p>Production concentration, regional demand and the forecast structural deficit.</p>
+        </div>
+
+        <div class="grid" style="grid-template-columns: 1fr 1fr; margin-bottom:14px">
+          <div class="panel">
+            <div class="panel-head"><h3>Production share by country</h3><span class="sub">% of global primary</span></div>
+            <div class="chart-wrap" style="height:250px"><canvas id="sdProd" role="img" aria-label="Production share by country bar chart"></canvas></div>
+            <div class="source-line"><span class="lbl">Source</span><span class="badge mkt">UxC</span><span class="badge mkt">Numerco</span></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>Demand by region</h3><span class="sub">tU</span></div>
+            <div class="chart-wrap" style="height:250px"><canvas id="sdDemand" role="img" aria-label="Demand by region bar chart"></canvas></div>
+            <div class="source-line"><span class="lbl">Source</span><span class="badge iaea">IAEA</span><span class="badge wna">WNA</span></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h3>Supply / demand balance forecast</h3><span class="sub">tU, 2023–2030 · structural deficit highlighted</span></div>
+          <div class="chart-wrap" style="height:300px"><canvas id="sdBalance" role="img" aria-label="Supply and demand balance forecast grouped bar chart 2023 to 2030"></canvas></div>
+          <div class="source-line"><span class="lbl">Source</span><span class="badge mkt">UxC</span><span class="badge mkt">TradeTech</span><span class="badge mkt">Numerco</span><span class="badge wna">WNA reactor demand</span></div>
+        </div>
+      </section>
+
+      <!-- ========== NEWS FEED ========== -->
+      <section class="page" id="page-news">
+        <div class="page-head" style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:10px">
+          <div>
+            <h1>News Feed</h1>
+            <p>Updated hourly from 20 reputable sources.</p>
+          </div>
+          <span class="update-badge"><span class="live-dot"></span> Updated hourly · last checked <span id="newsChecked">—</span></span>
+        </div>
+
+        <div class="filter-bar" id="newsFilter">
+          <span class="chip active" data-tag="All">All</span>
+          <span class="chip" data-tag="Supply">Supply</span>
+          <span class="chip" data-tag="Policy">Policy</span>
+          <span class="chip" data-tag="Market">Market</span>
+          <span class="chip" data-tag="Geopolitics">Geopolitics</span>
+          <span class="chip" data-tag="Technology">Technology</span>
+          <span class="chip" data-tag="Safety/Reg">Safety/Reg.</span>
+        </div>
+
+        <div class="news-list" id="newsList"></div>
+      </section>
+
+      <!-- ========== SENTIMENT ========== -->
+      <section class="page" id="page-sentiment">
+        <div class="page-head">
+          <h1>Market Sentiment</h1>
+          <p>Composite positioning indicators, sentiment trend and key risk/opportunity factors.</p>
+        </div>
+
+        <div class="grid" style="grid-template-columns: 1fr 1.2fr; margin-bottom:14px">
+          <div class="panel">
+            <div class="panel-head"><h3>Sentiment indicators</h3></div>
+            <div id="sentBars"></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>6-month sentiment trend</h3><span class="sub">% bullish / neutral / bearish</span></div>
+            <div class="chart-wrap" style="height:260px"><canvas id="sentTrend" role="img" aria-label="Six month sentiment trend line chart"></canvas></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h3>Key risks &amp; opportunities</h3></div>
+          <div class="grid" style="grid-template-columns: repeat(auto-fit,minmax(220px,1fr))" id="riskCards"></div>
+        </div>
+      </section>
+
+      <!-- ========== DATA LIBRARY ========== -->
+      <section class="page" id="page-library">
+        <div class="page-head">
+          <h1>Data Library</h1>
+          <p>Technical reference — conversions, nuclear data, compounds, fuel cycle and source standards.</p>
+        </div>
+
+        <div class="panel" style="margin-bottom:14px">
+          <div class="panel-head"><h3>1 · Uranium conversion data</h3></div>
+          <div class="ref-grid">
+            <div>
+              <h4 style="font-size:12px;margin:0 0 6px;color:var(--text-soft)">Mass unit conversions</h4>
+              <table class="ref-table">
+                <tr><td>1 tU</td><td>1.17924 t U₃O₈</td></tr>
+                <tr><td>1 t U₃O₈</td><td>2,599.79 lb U₃O₈</td></tr>
+                <tr><td>1 lb U₃O₈</td><td>0.38421 kg U</td></tr>
+                <tr><td>1 tU</td><td>1.47990 t UF₆</td></tr>
+                <tr><td>1 short ton U₃O₈</td><td>2,000 lb</td></tr>
+              </table>
+            </div>
+            <div>
+              <h4 style="font-size:12px;margin:0 0 6px;color:var(--text-soft)">Enrichment &amp; SWU reference</h4>
+              <table class="ref-table">
+                <tr><td>Natural U-235 assay</td><td>0.711%</td></tr>
+                <tr><td>LEU assay range</td><td>3–5%</td></tr>
+                <tr><td>HEU threshold</td><td>≥ 20%</td></tr>
+                <tr><td>Typical tails assay</td><td>0.20–0.25%</td></tr>
+                <tr><td>Feed per kg LEU (4.5%)</td><td>~9.5 kg U</td></tr>
+                <tr><td>SWU price (spot)</td><td>~$165 /SWU</td></tr>
+              </table>
+            </div>
+            <div>
+              <h4 style="font-size:12px;margin:0 0 6px;color:var(--text-soft)">Chemical properties (U)</h4>
+              <table class="ref-table">
+                <tr><td>Atomic number</td><td>92</td></tr>
+                <tr><td>Atomic weight</td><td>238.029 u</td></tr>
+                <tr><td>Density</td><td>19.05 g/cm³</td></tr>
+                <tr><td>Melting point</td><td>1,132 °C</td></tr>
+                <tr><td>Boiling point</td><td>4,131 °C</td></tr>
+                <tr><td>Oxidation states</td><td>+3,+4,+5,+6</td></tr>
+              </table>
+            </div>
+          </div>
+          <h4 style="font-size:12px;margin:14px 0 4px;color:var(--text-soft)">Fuel cycle conversion formulae</h4>
+          <div class="formula">SWU value V(x) = (2x − 1) · ln( x / (1 − x) )</div>
+          <div class="formula">Feed (kg) = Product · (x<sub>p</sub> − x<sub>t</sub>) / (x<sub>f</sub> − x<sub>t</sub>)&nbsp;&nbsp; where x<sub>f</sub>=0.00711, x<sub>t</sub>=tails assay</div>
+        </div>
+
+        <div class="grid" style="grid-template-columns:1fr 1fr; margin-bottom:14px">
+          <div class="panel">
+            <div class="panel-head"><h3>2 · Physical &amp; nuclear data</h3></div>
+            <table class="ref-table">
+              <tr><td>U-234 abundance / half-life</td><td>0.0055% · 2.45×10⁵ yr</td></tr>
+              <tr><td>U-235 abundance / half-life</td><td>0.7200% · 7.04×10⁸ yr</td></tr>
+              <tr><td>U-238 abundance / half-life</td><td>99.2745% · 4.47×10⁹ yr</td></tr>
+              <tr><td>Fission energy (U-235)</td><td>~202.5 MeV</td></tr>
+              <tr><td>1 tU (LWR, once-through)</td><td>~360,000–450,000 MWh</td></tr>
+              <tr><td>Typical LWR burnup</td><td>45–55 GWd/tU</td></tr>
+              <tr><td>Annual fuel per GWe</td><td>~175–200 tU</td></tr>
+            </table>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3>3 · Common compounds</h3></div>
+            <table class="ref-table">
+              <tr><td>U₃O₈ — triuranium octoxide</td><td>Yellowcake / trade form</td></tr>
+              <tr><td>UO₂ — uranium dioxide</td><td>Reactor fuel pellet</td></tr>
+              <tr><td>UF₆ — uranium hexafluoride</td><td>Enrichment feed (gas)</td></tr>
+              <tr><td>UO₃ — uranium trioxide</td><td>Conversion intermediate</td></tr>
+              <tr><td>UF₄ — uranium tetrafluoride</td><td>Green salt, metal precursor</td></tr>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-bottom:14px">
+          <div class="panel-head"><h3>4 · Fuel cycle stages</h3></div>
+          <div class="stage-flow">
+            <span class="stage">Mining</span><span class="stage-arrow">→</span>
+            <span class="stage">Milling</span><span class="stage-arrow">→</span>
+            <span class="stage">Conversion</span><span class="stage-arrow">→</span>
+            <span class="stage">Enrichment</span><span class="stage-arrow">→</span>
+            <span class="stage">Fabrication</span><span class="stage-arrow">→</span>
+            <span class="stage">Reactor</span>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h3>5 · Reference coefficients &amp; standards</h3></div>
+          <div class="ref-grid">
+            <div>
+              <h4 style="font-size:12px;margin:0 0 6px;color:var(--text-soft)">Price unit conventions</h4>
+              <table class="ref-table">
+                <tr><td>Spot (UxC / TradeTech / Numerco)</td><td>USD/lb U₃O₈</td></tr>
+                <tr><td>Long-term / term (vendor)</td><td>USD/lb U₃O₈</td></tr>
+                <tr><td>European</td><td>EUR/kgU</td></tr>
+                <tr><td>IAEA / WNA</td><td>USD/kgU equiv.</td></tr>
+              </table>
+            </div>
+            <div>
+              <h4 style="font-size:12px;margin:0 0 6px;color:var(--text-soft)">Credible source register</h4>
+              <table class="ref-table">
+                <tr><td>Market, spot &amp; term price</td><td>UxC · TradeTech · Numerco</td></tr>
+                <tr><td>Inventory &amp; deals</td><td>UxC · TradeTech · Numerco</td></tr>
+                <tr><td>Supply / demand forecasts</td><td>UxC · Numerco</td></tr>
+                <tr><td>Reactor data &amp; requirements</td><td>IAEA PRIS · WNA</td></tr>
+                <tr><td>Policy &amp; regulatory</td><td>IAEA · WNA</td></tr>
+                <tr><td>Government</td><td>*.gov.* addresses</td></tr>
+                <tr><td>Company disclosures</td><td>KAP · CCO · Orano</td></tr>
+              </table>
+            </div>
+          </div>
+          <div class="source-line">
+            <span class="lbl">Market data</span>
+            <span class="badge mkt">UxC</span><span class="badge mkt">TradeTech</span><span class="badge mkt">Numerco</span>
+            <span class="lbl" style="margin-left:8px">Reactor &amp; policy</span>
+            <span class="badge iaea">IAEA</span><span class="badge wna">WNA</span>
+            <span class="badge iaea">IAEA PRIS</span><span class="badge gov">*.gov.*</span>
+          </div>
+        </div>
+      </section>
+
+    </div><!-- /content -->
+  </div><!-- /main -->
+</div><!-- /app -->
+
+<script>
+/* =========================================================
+   UraniumIQ — interaction + data (simulated, v1.0)
+   ========================================================= */
+Chart.defaults.font.family = getComputedStyle(document.body).getPropertyValue('--sans');
+Chart.defaults.font.size = 11;
+Chart.defaults.color = '#55617a';
+Chart.defaults.plugins.legend.display = false;
+Chart.defaults.maintainAspectRatio = false;
+
+const C = {
+  green:'#1f7a4d', greenSoft:'rgba(31,122,77,.12)',
+  blue:'#2563a8', blueSoft:'rgba(37,99,168,.12)',
+  amber:'#b7791f', amberSoft:'rgba(183,121,31,.15)',
+  red:'#b4322f', purple:'#6b4fa1', grid:'rgba(0,0,0,.06)',
+  faint:'#8a94a8'
+};
+const months12 = ['Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar','Apr','May','Jun'];
+const charts = {};
+
+/* ---------- Navigation ---------- */
+const pageMeta = {
+  overview:['Market Overview','Uranium market intelligence'],
+  dealflow:['Deal Flow','LT vs speculative volume'],
+  price:['Price & Charts','Spot, LT and spread'],
+  inventory:['Inventory Levels','Above-ground stocks'],
+  producers:['Producers','Production vs guidance'],
+  equities:['Uranium Equities','Top 10 securities'],
+  reactors:['Reactors','Global fleet status — IAEA PRIS'],
+  supplydemand:['Supply & Demand','Balance forecast'],
+  news:['News Feed','Hourly · 20 sources'],
+  sentiment:['Market Sentiment','Positioning indicators'],
+  library:['Data Library','Technical reference']
+};
+const rendered = {};
+document.querySelectorAll('.nav-item').forEach(item=>{
+  item.addEventListener('click',()=>{
+    const page = item.dataset.page;
+    document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
+    item.classList.add('active');
+    document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+    document.getElementById('page-'+page).classList.add('active');
+    document.getElementById('topTitle').innerHTML = pageMeta[page][0] + ' <small>'+pageMeta[page][1]+'</small>';
+    if(window.innerWidth <= 900) document.getElementById('sidebar').classList.remove('expanded');
+    if(!rendered[page]){ (builders[page]||(()=>{}))(); rendered[page]=true; }
+    window.scrollTo(0,0);
+  });
+});
+
+/* ---------- Sidebar toggle ---------- */
+document.getElementById('hamburger').addEventListener('click',()=>{
+  const sb = document.getElementById('sidebar');
+  if(window.innerWidth <= 900) sb.classList.toggle('expanded');
+  else sb.classList.toggle('collapsed');
+});
+
+/* ---------- Live clock ---------- */
+function tick(){
+  const d = new Date();
+  const p = n=>String(n).padStart(2,'0');
+  document.getElementById('clock').textContent =
+    p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds())+' UTC'+(d.getTimezoneOffset()<=0?'+':'-')+Math.abs(d.getTimezoneOffset()/60);
+}
+setInterval(tick,1000); tick();
+
+/* ===================== DATA ===================== */
+const spot = [64.5,68.2,72.0,79.5,85.0,91.0,98.5,107.0,99.0,88.0,82.5,78.4];
+const lt   = [60.0,62.0,65.0,68.0,72.0,75.0,78.0,80.0,81.0,81.5,82.0,82.0];
+
+const dealData = {
+  '2026': { months:['Jan','Feb','Mar','Apr','May'], lt:[9.2,7.8,11.4,8.6,10.1], spec:[3.1,4.2,2.8,5.5,3.9] },
+  '2025': { months:['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],
+            lt:[8.1,9.5,7.2,10.8,9.0,11.5,8.8,7.9,12.1,10.4,9.7,13.2],
+            spec:[4.0,3.2,5.1,4.4,6.0,3.8,4.9,5.5,3.6,4.2,5.0,4.7] },
+  '2024': { months:['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],
+            lt:[6.5,7.1,8.0,6.9,7.5,9.2,8.1,7.0,9.8,8.6,7.9,10.1],
+            spec:[5.2,4.8,6.1,5.5,7.0,4.9,6.2,6.8,4.5,5.1,6.0,5.4] }
+};
+
+const producers = [
+  ['Kazatomprom','Multiple (ISR)','Kazakhstan',23800,24500,'ontrack'],
+  ['Cameco','Cigar Lake / McArthur','Canada',14200,13800,'above'],
+  ['Orano','Somaïr / KATCO','Niger / Kazakhstan',7600,8400,'below'],
+  ['Uranium One','Multiple JV','Kazakhstan',5100,5300,'ontrack'],
+  ['CGN Uranium','Husab','Namibia',3900,4100,'ontrack'],
+  ['Paladin Energy','Langer Heinrich','Namibia',2600,3500,'below'],
+  ['Energy Fuels','White Mesa','USA',520,700,'below'],
+  ['Uranium Energy Corp','Hobson / Christensen','USA',410,500,'below']
+];
+const statusNotes = {
+  ontrack:'On track', above:'Above — restart ramp', below:'Below — ramp / logistics'
+};
+
+const equities = [
+  ['KAP','Kazatomprom','LSE / AIX','producer',38.90,-3.4,10100,9.8,1.05,'hold'],
+  ['CCO','Cameco','TSX / NYSE','producer',62.40,9.1,27100,14.2,1.28,'buy'],
+  ['NXE','NexGen Energy','NYSE / TSX','explorer',8.40,22.5,4600,6.5,1.42,'buy'],
+  ['DML','Denison Mines','TSX / NYSE MKT','explorer',2.85,17.8,2500,5.1,1.18,'buy'],
+  ['PDN','Paladin Energy','ASX / TSX','producer',9.10,-6.2,2700,11.4,0.96,'hold'],
+  ['UEC','Uranium Energy Corp','NYSE MKT','producer',7.20,4.6,2900,12.8,1.34,'hold'],
+  ['UUUU','Energy Fuels','NYSE MKT','producer',6.85,11.0,1400,13.6,1.22,'buy'],
+  ['FCU','Fission Uranium','TSX','explorer',1.12,28.4,920,4.8,1.55,'buy'],
+  ['EU','enCore Energy','TSX','producer',3.40,-9.5,720,15.2,0.88,'sell'],
+  ['URNM','Sprott Uranium Miners ETF','NYSE ARCA','etf',58.20,14.2,1800,null,null,'buy']
+];
+
+const reactorStatus = [
+  ['Operating',440,'~395 GWe · 32 countries','#1f7a4d'],
+  ['Under construction',63,'~70 GWe · 18 countries','#2563a8'],
+  ['Planned',110,'Approvals secured · ~120 GWe','#b7791f'],
+  ['Proposed',344,'Early-stage / govt intent','#6b4fa1'],
+  ['Decommissioned',188,'Permanently shut','#8a94a8'],
+  ['Commissioned 24–25',8,'New grid connections','#1f7a4d']
+];
+
+const news = [
+  ['IAEA','Policy','IAEA reaffirms reactor pipeline growth in 2026 outlook','The agency projects operating capacity reaching 440 reactors with 63 units under construction. High-case scenarios point to a near-doubling of nuclear capacity by 2050.','2h ago'],
+  ['World Nuclear Association','Supply','WNA flags structural primary supply deficit through 2030','Updated market report shows demand outpacing primary mine output by over 20 Mlb annually. Secondary supplies continue to thin as utility inventories draw down.','3h ago'],
+  ['Kazatomprom','Supply','Kazatomprom confirms 2025 output within guidance range','The producer reported attributable production tracking its full-year guidance. Sulphuric acid availability remains the key swing factor for 2026 volumes.','4h ago'],
+  ['Cameco','Market','Cameco signals tightening long-term contract book','Management noted accelerating utility contracting at improved floor prices. McArthur River and Cigar Lake operating at planned rates.','5h ago'],
+  ['Reuters','Geopolitics','Trade routes for Central Asian uranium under fresh scrutiny','Analysts weigh logistics risk for material transiting via alternative corridors. Premiums for security-of-supply contracts have widened.','6h ago'],
+  ['Orano','Supply','Orano provides update on Niger operations','The company addressed ongoing access and export logistics at its Somaïr asset. Guidance was revised to reflect constrained throughput.','7h ago'],
+  ['Nuclear Energy Institute','Policy','NEI welcomes expanded US strategic uranium reserve funding','Appropriations support domestic conversion and enrichment capacity. The institute cited supply-chain resilience as a national priority.','8h ago'],
+  ['BBC News','Technology','SMR developers report progress on first-of-a-kind units','Several small modular reactor projects advanced regulatory milestones. First grid connections remain targeted for the late 2020s.','9h ago'],
+  ['Sky News','Policy','European utilities accelerate fuel diversification','Operators are broadening enrichment and conversion sourcing. The shift follows policy guidance to reduce single-supplier dependence.','10h ago'],
+  ['Marubeni','Market','Trading houses note firmer term-market sentiment','Intermediaries report rising utility inquiry volumes. Spot liquidity remains thin relative to long-term contracting.','11h ago'],
+  ['IAEA','Safety/Reg','IAEA completes operational safety review at member-state plant','The mission assessed safety culture and maintenance practices. Recommendations focus on long-term operation programmes.','12h ago'],
+  ['World Nuclear Association','Market','Spot price eases from cycle highs on thin volume','Quiet summer trading saw spot drift toward the low-$80s. Long-term indicators held firm above $80/lb.','13h ago'],
+  ['Reuters','Geopolitics','Enrichment capacity expansion announced in Western markets','New SWU capacity is planned to reduce reliance on incumbent suppliers. Commissioning timelines span the next several years.','14h ago'],
+  ['Cameco','Supply','JV restart timeline reaffirmed for tier-one asset','The operator maintained its ramp schedule toward licensed capacity. Cost guidance was held unchanged.','15h ago'],
+  ['NEI','Technology','Advanced fuel qualification programmes gather pace','HALEU supply remains a focus for advanced reactor developers. Pilot enrichment lines are being scaled.','16h ago'],
+  ['Reuters','Market','Funds maintain constructive uranium positioning','Physical trusts reported steady unit issuance. Speculative inflows added to spot tightness earlier in the cycle.','17h ago'],
+  ['World Nuclear Association','Supply','Secondary supply from underfeeding seen declining','Enrichers shifting toward overfeeding reduces secondary U₃O₈. The trend supports primary mine economics.','19h ago'],
+  ['Kazatomprom','Market','Producer comments on disciplined volume strategy','Management reiterated a market-centric production approach. No oversupply is intended into a tightening market.','21h ago'],
+  ['BBC News','Policy','Government reaffirms new-build nuclear commitment','Officials confirmed financing support for gigawatt-scale projects. The programme underpins long-dated fuel demand.','22h ago'],
+  ['Sky News','Geopolitics','Security-of-supply premium debated at industry forum','Delegates discussed concentration risk in mining and enrichment. Diversification was a recurring theme across sessions.','23h ago'],
+  ['Orano','Safety/Reg','Orano details environmental monitoring at mill sites','The company published updated stewardship metrics. Independent oversight was highlighted in the disclosure.','1d ago'],
+  ['Reuters','Market','Utilities seen returning to term market in volume','Contracting cycles point to elevated replacement-rate demand. Uncovered requirements rise sharply post-2028.','1d ago']
+];
+const tagClass = { 'Supply':'tag-supply','Policy':'tag-policy','Market':'tag-market','Geopolitics':'tag-geopolitics','Technology':'tag-technology','Safety/Reg':'tag-safetyreg' };
+
+const sentiment = [
+  ['Analyst consensus',74,C.green],
+  ['Hedge fund positioning',68,C.green],
+  ['Retail investor interest',61,C.amber],
+  ['News sentiment index',66,C.green],
+  ['Policy / regulatory risk',42,C.amber],
+  ['Geopolitical risk',71,C.red]
+];
+const risks = [
+  ['opp','SMR pipeline','Opportunity','Advancing small modular reactor projects add long-dated structural demand beyond the existing fleet.'],
+  ['opp','US strategic reserve','Opportunity','Federal funding for domestic conversion, enrichment and reserve build supports Western supply security.'],
+  ['risk','Kazatomprom logistics','Risk','Concentration of low-cost supply and constrained transit corridors expose the market to delivery disruption.'],
+  ['risk','Geopolitical concentration','Risk','Mining and enrichment capacity concentrated in few jurisdictions amplifies security-of-supply premiums.']
+];
+
+/* ===================== BUILDERS ===================== */
+const builders = {};
+
+builders.overview = function(){
+  charts.ovPrice = new Chart(document.getElementById('ovPrice'),{
+    type:'line',
+    data:{ labels:months12, datasets:[
+      ds('Spot',spot,C.green,true),
+      ds('LT contract',lt,C.blue,false)
+    ]},
+    options:lineOpts('$')
+  });
+  charts.ovDonut = new Chart(document.getElementById('ovDonut'),{
+    type:'doughnut',
+    data:{ labels:['LT end-user','Speculative'], datasets:[{ data:[58,27], backgroundColor:[C.green,C.amber], borderWidth:2, borderColor:'#fff' }]},
+    options:{ cutout:'62%', plugins:{ legend:{ display:true, position:'bottom' } } }
+  });
+};
+
+builders.dealflow = function(){
+  const sel = document.getElementById('dealYear');
+  const draw = ()=>{
+    const d = dealData[sel.value];
+    if(charts.dealBars) charts.dealBars.destroy();
+    charts.dealBars = new Chart(document.getElementById('dealBars'),{
+      type:'bar',
+      data:{ labels:d.months, datasets:[
+        { label:'LT end-user', data:d.lt, backgroundColor:C.green },
+        { label:'Speculative', data:d.spec, backgroundColor:C.amber }
+      ]},
+      options:barOpts('Mlb')
+    });
+    const sumLT = d.lt.reduce((a,b)=>a+b,0), sumSp = d.spec.reduce((a,b)=>a+b,0);
+    const tot = sumLT+sumSp;
+    document.getElementById('ytdLT').textContent = sumLT.toFixed(1);
+    document.getElementById('ytdSpec').textContent = sumSp.toFixed(1);
+    document.getElementById('ytdLTsh').textContent = Math.round(sumLT/tot*100)+'%';
+    document.getElementById('ytdSpecSh').textContent = Math.round(sumSp/tot*100)+'%';
+    document.getElementById('dealYtdLabel').textContent = sel.value + (sel.value==='2026'?' year-to-date':' full year');
+    if(charts.dealDonut) charts.dealDonut.destroy();
+    charts.dealDonut = new Chart(document.getElementById('dealDonut'),{
+      type:'doughnut',
+      data:{ labels:['LT end-user','Speculative'], datasets:[{ data:[sumLT,sumSp], backgroundColor:[C.green,C.amber], borderWidth:2, borderColor:'#fff' }]},
+      options:{ cutout:'60%', plugins:{ legend:{ display:true, position:'bottom' } } }
+    });
+  };
+  sel.addEventListener('change',draw);
+  draw();
+};
+
+builders.price = function(){
+  charts.prLine = new Chart(document.getElementById('prLine'),{
+    type:'line',
+    data:{ labels:months12, datasets:[ ds('Spot',spot,C.green,true), ds('LT contract',lt,C.blue,false) ]},
+    options:lineOpts('$',true)
+  });
+  const vol = [4.2,3.1,5.8,6.4,7.9,9.1,11.2,8.4,6.0,4.8,3.9,5.1];
+  charts.prVol = new Chart(document.getElementById('prVol'),{
+    type:'bar',
+    data:{ labels:months12, datasets:[{ data:vol, backgroundColor:C.blue }]},
+    options:barOpts('Mlb',false)
+  });
+  const spread = spot.map((s,i)=>+(s-lt[i]).toFixed(1));
+  charts.prSpread = new Chart(document.getElementById('prSpread'),{
+    type:'line',
+    data:{ labels:months12, datasets:[{ data:spread, borderColor:C.amber, backgroundColor:C.amberSoft, fill:true, tension:.3, pointRadius:2, borderWidth:2 }]},
+    options:lineOpts('$')
+  });
+};
+
+builders.inventory = function(){
+  const inv = [
+    ['Utility stocks',680,C.green],
+    ['Conversion inventory',120,C.blue],
+    ['Producer stockpiles',155,C.amber],
+    ['Govt / strategic reserves',210,C.purple],
+    ['Enricher tails / SWU',180,C.faint],
+    ['Intermediary / trader',95,C.red]
+  ];
+  const max = Math.max(...inv.map(r=>r[1]));
+  document.getElementById('invBars').innerHTML = inv.map(([n,v,c])=>`
+    <div class="hbar-row">
+      <div class="top"><span>${n}</span><span class="v">${v} Mlb</span></div>
+      <div class="bar-track"><div class="bar-fill" style="width:${v/max*100}%;background:${c}"></div></div>
+    </div>`).join('');
+
+  const q = ['Q1-23','Q2-23','Q3-23','Q4-23','Q1-24','Q2-24','Q3-24','Q4-24'];
+  charts.invTrend = new Chart(document.getElementById('invTrend'),{
+    type:'line',
+    data:{ labels:q, datasets:[{ data:[760,742,728,715,705,698,690,680], borderColor:C.green, backgroundColor:C.greenSoft, fill:true, tension:.3, pointRadius:2, borderWidth:2 }]},
+    options:lineOpts('',false)
+  });
+  charts.invCover = new Chart(document.getElementById('invCover'),{
+    type:'line',
+    data:{ labels:q, datasets:[{ data:[3.1,3.0,2.9,2.85,2.8,2.75,2.7,2.6], borderColor:C.amber, backgroundColor:C.amberSoft, fill:true, tension:.3, pointRadius:2, borderWidth:2 }]},
+    options:lineOpts('',false,'yr')
+  });
+};
+
+builders.producers = function(){
+  document.getElementById('prodBody').innerHTML = producers.map(p=>{
+    const [name,asset,country,actual,guide,status] = p;
+    const variance = actual-guide;
+    const pct = Math.round(actual/guide*100);
+    const vClass = variance>=0?'pos':'neg';
+    return `<tr>
+      <td><strong>${name}</strong></td><td>${asset}</td><td>${country}</td>
+      <td class="num">${actual.toLocaleString()}</td>
+      <td class="num">${guide.toLocaleString()}</td>
+      <td class="num ${vClass}">${variance>=0?'+':''}${variance.toLocaleString()}</td>
+      <td class="num">${pct}%</td>
+      <td><span class="pill ${status}">${statusNotes[status]}</span></td>
+    </tr>`;
+  }).join('');
+
+  const top6 = producers.slice(0,6);
+  charts.prodBars = new Chart(document.getElementById('prodBars'),{
+    type:'bar',
+    data:{ labels:top6.map(p=>p[0]), datasets:[
+      { label:'Actual', data:top6.map(p=>p[3]), backgroundColor:C.green },
+      { label:'Guidance', data:top6.map(p=>p[4]), backgroundColor:C.faint }
+    ]},
+    options:{ indexAxis:'y', scales:{ x:{ grid:{color:C.grid} }, y:{ grid:{display:false} } }, plugins:{ legend:{ display:true, position:'bottom' } } }
+  });
+  charts.prodTrend = new Chart(document.getElementById('prodTrend'),{
+    type:'line',
+    data:{ labels:['2020','2021','2022','2023','2024','2025E'], datasets:[{ data:[47731,48332,49355,54250,59100,62500], borderColor:C.blue, backgroundColor:C.blueSoft, fill:true, tension:.3, pointRadius:3, borderWidth:2 }]},
+    options:lineOpts('',false)
+  });
+};
+
+builders.equities = function(){
+  document.getElementById('eqBody').innerHTML = equities.map(e=>{
+    const [tk,co,ex,type,px,chg,cap,ev,pnav,sig] = e;
+    return `<tr>
+      <td><strong>${tk}</strong></td><td>${co}</td><td>${ex}</td>
+      <td><span class="pill ${type}">${type}</span></td>
+      <td class="num">$${px.toFixed(2)}</td>
+      <td class="num ${chg>=0?'pos':'neg'}">${chg>=0?'+':''}${chg}%</td>
+      <td class="num">$${cap.toLocaleString()}M</td>
+      <td class="num">${ev!=null?'$'+ev.toFixed(1):'—'}</td>
+      <td class="num">${pnav!=null?pnav.toFixed(2)+'×':'—'}</td>
+      <td><span class="pill ${sig}">${sig}</span></td>
+    </tr>`;
+  }).join('');
+
+  const sorted = [...equities].sort((a,b)=>b[5]-a[5]);
+  charts.eqYtd = new Chart(document.getElementById('eqYtd'),{
+    type:'bar',
+    data:{ labels:sorted.map(e=>e[0]), datasets:[{ data:sorted.map(e=>e[5]), backgroundColor:sorted.map(e=>e[5]>=0?C.green:C.red) }]},
+    options:{ indexAxis:'y', scales:{ x:{ grid:{color:C.grid}, ticks:{ callback:v=>v+'%' } }, y:{ grid:{display:false} } } }
+  });
+  const counts = { producer:0, explorer:0, etf:0 };
+  equities.forEach(e=>counts[e[3]]++);
+  charts.eqType = new Chart(document.getElementById('eqType'),{
+    type:'bar',
+    data:{ labels:['Producer','Explorer','ETF'], datasets:[{ data:[counts.producer,counts.explorer,counts.etf], backgroundColor:[C.green,C.amber,C.blue] }]},
+    options:barOpts('',false)
+  });
+};
+
+builders.reactors = function(){
+  document.getElementById('reactorStatus').innerHTML = reactorStatus.map(([n,c,note,col])=>`
+    <div class="status-card" style="border-top-color:${col}">
+      <div class="count" style="color:${col}">${c}</div>
+      <div class="name">${n}</div>
+      <div class="note">${note}</div>
+    </div>`).join('');
+
+  charts.reUC = new Chart(document.getElementById('reUC'),{
+    type:'bar',
+    data:{ labels:['China','India','Russia','Turkey','Egypt','S. Korea','Bangladesh','Ukraine','Japan','Others'],
+      datasets:[{ data:[28,7,6,4,4,3,2,2,1,6], backgroundColor:C.blue }]},
+    options:{ indexAxis:'y', scales:{ x:{ grid:{color:C.grid} }, y:{ grid:{display:false} } } }
+  });
+  charts.reCap = new Chart(document.getElementById('reCap'),{
+    type:'line',
+    data:{ labels:['2015','2017','2019','2021','2023','2025E'], datasets:[{ data:[383,392,394,389,391,395], borderColor:C.green, backgroundColor:C.greenSoft, fill:true, tension:.3, pointRadius:3, borderWidth:2 }]},
+    options:lineOpts('',false,'GWe')
+  });
+  charts.reTech = new Chart(document.getElementById('reTech'),{
+    type:'bar',
+    data:{ labels:['PWR','BWR','PHWR/CANDU','VVER','Other'], datasets:[{ data:[304,52,48,23,13], backgroundColor:[C.green,C.blue,C.amber,C.purple,C.faint] }]},
+    options:barOpts('',false)
+  });
+};
+
+builders.supplydemand = function(){
+  charts.sdProd = new Chart(document.getElementById('sdProd'),{
+    type:'bar',
+    data:{ labels:['Kazakhstan','Canada','Namibia','Australia','Uzbekistan','Russia','Niger','Others'],
+      datasets:[{ data:[38,15,11,9,7,5,4,11], backgroundColor:C.green }]},
+    options:{ indexAxis:'y', scales:{ x:{ grid:{color:C.grid}, ticks:{ callback:v=>v+'%' } }, y:{ grid:{display:false} } } }
+  });
+  charts.sdDemand = new Chart(document.getElementById('sdDemand'),{
+    type:'bar',
+    data:{ labels:['Asia Pacific','North America','Europe','ME & Africa','Other'],
+      datasets:[{ data:[28500,21800,18400,3200,1900], backgroundColor:C.blue }]},
+    options:{ indexAxis:'y', scales:{ x:{ grid:{color:C.grid} }, y:{ grid:{display:false} } } }
+  });
+  charts.sdBalance = new Chart(document.getElementById('sdBalance'),{
+    type:'bar',
+    data:{ labels:['2023','2024','2025E','2026E','2027E','2028E','2029E','2030E'],
+      datasets:[
+        { label:'Primary supply', data:[54250,59100,62500,64000,66500,68000,69500,71000], backgroundColor:C.green },
+        { label:'Reactor demand', data:[65400,67200,69800,71500,73800,76200,79000,82500], backgroundColor:C.red }
+      ]},
+    options:{ scales:{ x:{ grid:{display:false} }, y:{ grid:{color:C.grid} } }, plugins:{ legend:{ display:true, position:'bottom' } } }
+  });
+};
+
+builders.news = function(){
+  const list = document.getElementById('newsList');
+  const render = (tag)=>{
+    const items = tag==='All'?news:news.filter(n=>n[1]===tag);
+    list.innerHTML = items.map(([src,t,head,body,time])=>`
+      <div class="news-item">
+        <div class="meta">
+          <div class="src">${src}</div>
+          <div class="time">${time}</div>
+        </div>
+        <div style="flex:1">
+          <h4>${head}</h4>
+          <p>${body}</p>
+          <span class="news-tag ${tagClass[t]}">${t}</span>
+        </div>
+      </div>`).join('');
+  };
+  document.querySelectorAll('#newsFilter .chip').forEach(chip=>{
+    chip.addEventListener('click',()=>{
+      document.querySelectorAll('#newsFilter .chip').forEach(c=>c.classList.remove('active'));
+      chip.classList.add('active');
+      render(chip.dataset.tag);
+    });
+  });
+  render('All');
+  const now = new Date();
+  document.getElementById('newsChecked').textContent = String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
+};
+
+builders.sentiment = function(){
+  document.getElementById('sentBars').innerHTML = sentiment.map(([n,v,c])=>`
+    <div class="sent-row">
+      <div class="top"><span>${n}</span><span class="val" style="color:${c}">${v}%</span></div>
+      <div class="bar-track"><div class="bar-fill" style="width:${v}%;background:${c}"></div></div>
+    </div>`).join('');
+
+  charts.sentTrend = new Chart(document.getElementById('sentTrend'),{
+    type:'line',
+    data:{ labels:['Jan','Feb','Mar','Apr','May','Jun'], datasets:[
+      { label:'Bullish', data:[52,55,61,58,64,66], borderColor:C.green, backgroundColor:'transparent', tension:.3, pointRadius:2, borderWidth:2 },
+      { label:'Neutral', data:[33,30,26,28,24,22], borderColor:C.faint, backgroundColor:'transparent', tension:.3, pointRadius:2, borderWidth:2 },
+      { label:'Bearish', data:[15,15,13,14,12,12], borderColor:C.red, backgroundColor:'transparent', tension:.3, pointRadius:2, borderWidth:2 }
+    ]},
+    options:{ scales:{ x:{ grid:{display:false} }, y:{ grid:{color:C.grid}, ticks:{ callback:v=>v+'%' } } }, plugins:{ legend:{ display:true, position:'bottom' } } }
+  });
+
+  document.getElementById('riskCards').innerHTML = risks.map(([k,t,kind,body])=>`
+    <div class="risk-card ${k}">
+      <div class="kind">${kind}</div>
+      <h4>${t}</h4>
+      <p>${body}</p>
+    </div>`).join('');
+};
+
+/* ===================== CHART HELPERS ===================== */
+function ds(label,data,color,fill){
+  return { label, data, borderColor:color, backgroundColor: fill?C.greenSoft:'transparent', fill:!!fill, tension:.3, pointRadius:2, borderWidth:2 };
+}
+function lineOpts(prefix='', legend=false, suffix=''){
+  return {
+    interaction:{ mode:'index', intersect:false },
+    plugins:{ legend:{ display:legend, position:'bottom' },
+      tooltip:{ callbacks:{ label:c=>`${c.dataset.label?c.dataset.label+': ':''}${prefix}${c.parsed.y}${suffix}` } } },
+    scales:{ x:{ grid:{display:false} }, y:{ grid:{color:C.grid}, ticks:{ callback:v=>prefix+v+suffix } } }
+  };
+}
+function barOpts(suffix='', legend=false){
+  return {
+    plugins:{ legend:{ display:legend, position:'bottom' },
+      tooltip:{ callbacks:{ label:c=>`${c.parsed.y} ${suffix}` } } },
+    scales:{ x:{ grid:{display:false} }, y:{ grid:{color:C.grid}, ticks:{ callback:v=>v+(suffix?' '+suffix:'') } } }
+  };
+}
+
+/* ---------- Initial render ---------- */
+builders.overview();
+rendered.overview = true;
+</script>
+</body>
+</html>
